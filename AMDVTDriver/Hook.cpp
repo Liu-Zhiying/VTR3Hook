@@ -269,6 +269,8 @@ bool NptHookManager::HandleNpf(VirtCpuInfo* pVirtCpuInfo, GenericRegisters* pGue
 					if (data.swapPageRecord[swapPageIdx].pSwapPageEntry != NULL)
 					{
 						data.swapPageRecord[swapPageIdx].pSwapPageEntry->fields.executionDisabled = true;
+
+						pVirtCpuInfo->guestVmcb.controlFields.tlbControl = 1;
 					}
 					else
 					{
@@ -296,6 +298,8 @@ bool NptHookManager::HandleNpf(VirtCpuInfo* pVirtCpuInfo, GenericRegisters* pGue
 				if (data.swapPageRecord[swapPageIdx].pSwapPageEntry != NULL)
 				{
 					data.swapPageRecord[swapPageIdx].pSwapPageEntry->fields.executionDisabled = false;
+
+					pVirtCpuInfo->guestVmcb.controlFields.tlbControl = 1;
 				}
 				else
 				{
@@ -579,6 +583,12 @@ NTSTATUS NptHookManager::RemoveHookInSignleCore(PVOID pHookOriginVirtAddr, UINT3
 
 				//释放内存
 				FreeExecutableNonPagedMem(hookData[idx].swapPageRecord[swapPageIdx].pSwapVirtAddr, HOOK_TAG);
+
+				permission.fields.writeable = true;
+				permission.fields.userAccess = true;
+				permission.fields.executionDisabled = false;
+
+				corePageTableManager1.ChangePageTableEntryPermession(record.pOriginPhyAddr, permission, 1);
 
 				//删除记录项
 				hookData[idx].swapPageRecord.Remove(swapPageIdx);
@@ -895,6 +905,15 @@ NTSTATUS NptHookManager::RemoveProcessHookInSignleCore(PVOID pHookOriginVirtAddr
 			if (!(--record.refCnt))
 			{
 				corePageTableManager2.SwapSmallPagePpn(record.pOriginPhyAddr, record.pSwapPhyAddr, 1);
+
+				PageTableLevel123Entry permission = {};
+
+				permission.fields.writeable = true;
+				permission.fields.userAccess = true;
+				permission.fields.executionDisabled = false;
+
+				corePageTableManager1.ChangePageTableEntryPermession(record.pOriginPhyAddr, permission, 1);
+
 
 				//释放内存
 				FreeExecutableNonPagedMem(hookData[idx].swapPageRecord[swapPageIdx].pSwapVirtAddr, HOOK_TAG);
