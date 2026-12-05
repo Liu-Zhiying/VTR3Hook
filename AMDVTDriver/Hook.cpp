@@ -298,8 +298,6 @@ bool NptHookManager::HandleNpf(VirtCpuInfo* pVirtCpuInfo, GenericRegisters* pGue
 				if (data.swapPageRecord[swapPageIdx].pSwapPageEntry != NULL)
 				{
 					data.swapPageRecord[swapPageIdx].pSwapPageEntry->fields.executionDisabled = false;
-
-					pVirtCpuInfo->guestVmcb.controlFields.tlbControl = 1;
 				}
 				else
 				{
@@ -311,8 +309,6 @@ bool NptHookManager::HandleNpf(VirtCpuInfo* pVirtCpuInfo, GenericRegisters* pGue
 					entry.fields.executionDisabled = false;
 
 					tempPhyAddr = data.swapPageRecord[swapPageIdx].pOriginPhyAddr;
-
-					pVirtCpuInfo->guestVmcb.controlFields.tlbControl = 1;
 
 					internalCorePageTableManager.ChangePageTableEntryPermession(tempPhyAddr, entry, 1);
 				}
