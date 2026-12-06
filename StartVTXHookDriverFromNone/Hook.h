@@ -853,7 +853,7 @@ public:
 	{
 		return *((PTR_TYPE*)((PCHAR)pProcess + offsetOfDirectoryTableBase));
 	}
-	//ÅäÖÃSVMManager
+	//ÅäÖÃVTXManager
 	void SetupVTXManager(VTXManager& vtxManager);
 	//HOOK Ìø×ª
 	virtual bool HandleBreakpoint(VirtCpuInfo* pVirtCpuInfo, GenericRegisters* pGuestRegisters) override;

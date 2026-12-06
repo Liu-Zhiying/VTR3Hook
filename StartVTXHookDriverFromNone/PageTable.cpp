@@ -18,7 +18,7 @@ MtrrData ReadMtrrData() {
 		IA32MtrrPhysMask mask;
 		mask.data = __readmsr(IA32_MSR_MTRR_PHYSMASK0 + i * 2);
 		
-		if (!mask.flelds.valid)
+		if (!mask.fields.valid)
 			continue;
 
 		mtrrs.variable[mtrrs.varCount].mask = mask;
@@ -32,50 +32,46 @@ MtrrData ReadMtrrData() {
 }
 
 #pragma code_seg()
-MtrrMemoryTypeCache GenMtrrMemoryTypeCache(const MtrrData& mtrrs)
-{
-	MtrrMemoryTypeCache cache = {};
+static UINT8 CalcMtrrMemType(const MtrrData& mtrrs, const PTR_TYPE pfn) {
+	if (!mtrrs.defType.fields.mtrrEnable)
+		return VTX_MEM_TYPE_UNCACHEABLE;
 
-	for (UINT32 i = 0; i < mtrrs.varCount; ++i)
-	{
-		MtrrMemoryTypeRecord record = MtrrMemoryTypeRecord();
-
-		record.addressWithMask = mtrrs.variable[i].base.fields.pageFrameNumber & mtrrs.variable[i].mask.flelds.pageFrameNumber;
-		record.type = mtrrs.variable[i].base.fields.type;
-
-		cache.PushBack(record);
+	// fixed range MTRRs
+	if (pfn < 0x100 && mtrrs.cap.fields.fixedRangeSupported
+		&& mtrrs.defType.fields.fixedRangeMtrrEnable) {
+		// TODO: implement this
+		return VTX_MEM_TYPE_UNCACHEABLE;
 	}
 
-	return cache;
-}
+	UINT8 curr_mem_type = VTX_MEM_TYPE_INVALID;
 
-#pragma code_seg()
-MtrrData& GetSignletonMtrrData()
-{
-	static MtrrData mtrrData = {};
-	static bool isInited = false;
-	if (!isInited)
-	{
-		mtrrData = ReadMtrrData();
-		isInited = true;
+	// variable-range MTRRs
+	for (PTR_TYPE i = 0; i < mtrrs.varCount; ++i) {
+		auto const base = mtrrs.variable[i].base.fields.pageFrameNumber;
+		auto const mask = mtrrs.variable[i].mask.fields.pageFrameNumber;
+
+		// 3.11.11.2.3
+		// essentially checking if the top part of the address (as specified
+		// by the PHYSMASK) is equal to the top part of the PHYSBASE.
+		if ((pfn & mask) == (base & mask)) {
+			auto const type = static_cast<UINT8>(mtrrs.variable[i].base.fields.type);
+
+			// UC takes precedence over everything
+			if (type == VTX_MEM_TYPE_UNCACHEABLE)
+				return VTX_MEM_TYPE_UNCACHEABLE;
+
+			// this works for WT and WB, which is the only other "defined" overlap scenario
+			if (type < curr_mem_type)
+				curr_mem_type = type;
+		}
 	}
-	return mtrrData;
-}
 
-#pragma code_seg()
-MtrrMemoryTypeCache& GetSignletonMtrrMemoryTypeCache()
-{
-	static unsigned char mtrrMemoryTypeCache[sizeof(MtrrMemoryTypeCache)] = {};
-	static bool isInited = false;
-	if (!isInited)
-	{
-		CallConstructor((MtrrMemoryTypeCache*)mtrrMemoryTypeCache);
-		*((MtrrMemoryTypeCache*)mtrrMemoryTypeCache) = GenMtrrMemoryTypeCache(GetSignletonMtrrData());
-		isInited = true;
-	}
-	return *((MtrrMemoryTypeCache*)mtrrMemoryTypeCache);
-}
+	// no MTRR covers the specified address
+	if (curr_mem_type == VTX_MEM_TYPE_INVALID)
+		return mtrrs.defType.fields.defaultMemoryType;
 
+	return curr_mem_type;
+}
 
 #pragma code_seg()
 bool IsPagePresent(EptEntry entry)
@@ -408,7 +404,10 @@ bool PageTableManager::HandleMsrInterceptWrite(VirtCpuInfo* pVirtCpuInfo, Generi
 		__vmx_vmread(GUEST_CR0, &cr0.data);
 
 		if (!cr0.fields.cacheDisable)
-			(corePageTables + pVirtCpuInfo->otherInfo.cpuIdx)->UpdateMemoryType(GetSignletonMtrrData(), GetSignletonMtrrMemoryTypeCache());
+		{
+			MtrrData mtrrs = ReadMtrrData();
+			(corePageTables + pVirtCpuInfo->otherInfo.cpuIdx)->UpdateMemoryType(mtrrs);
+		}
 
 		EPT_TABLE_POINTER EPTP = {};
 
@@ -613,54 +612,34 @@ PVOID CoreEptPageTableManager::FindPageTableByPhyAddr(PTR_TYPE guestPa, UINT32 l
 }
 
 #pragma code_seg()
-void CoreEptPageTableManager::UpdateMemoryTypeSub(EptPageTable* pPageTable, UINT32 level, const MtrrData& mtrrs, MtrrMemoryTypeCache& cache)
+void CoreEptPageTableManager::UpdateMemoryType(const MtrrData& mtrrs)
 {
-	for (SIZE_TYPE idx = 0; idx < GetArrayElementCnt(pPageTable->entries); ++idx)
+	for (SIZE_T i = 0; i < level2Records.Length()	; ++i)
 	{
-		if (level == 1 || pPageTable->entries[idx].fields.largePage)
+		EptPageTable* pTable = (EptPageTable*)level2Records[i].pVirtAddr;
+
+		for (SIZE_T j = 0; j < sizeof pTable->entries / sizeof pTable->entries[0]; ++j)
 		{
-			PTR_TYPE pfn = pPageTable->entries[idx].fields.pageFrameNumber << 12;
-
-			if (!mtrrs.defType.fields.mtrrEnable)
+			if (IsPagePresent(pTable->entries[j]) && pTable->entries[j].fields.largePage)
 			{
-				pPageTable->entries[idx].fields.memoryType = VTX_MEM_TYPE_UNCACHEABLE;
-				continue;
+				UINT8 memType = CalcMtrrMemType(mtrrs, pTable->entries[j].fields.pageFrameNumber);
+				pTable->entries[j].fields.memoryType = memType;
 			}
-
-			if (pfn < 0x100 && mtrrs.cap.fields.fixedRangeSupported && mtrrs.defType.fields.fixedRangeMtrrEnable)
-			{
-				pPageTable->entries[idx].fields.memoryType = VTX_MEM_TYPE_UNCACHEABLE;
-				continue;
-			}
-
-			UINT8 memoryType = cache.FindMemoryTypeFromAddress(pfn);
-
-			if (memoryType == VTX_MEM_TYPE_INVALID)
-				memoryType = mtrrs.defType.fields.defaultMemoryType;
-
-			pPageTable->entries[idx].fields.memoryType = memoryType;
-		}
-		else
-		{
-			EptPageTable* pSubPageTable = NULL;
-
-			if (level == 2)
-				pSubPageTable = (EptPageTable*)level1Records.FindVaFromPa(GET_PHYADDR_FROM_PFN(pPageTable->entries[idx].fields.pageFrameNumber));
-			else if (level == 3)
-				pSubPageTable = (EptPageTable*)level2Records.FindVaFromPa(GET_PHYADDR_FROM_PFN(pPageTable->entries[idx].fields.pageFrameNumber));
-			else
-				pSubPageTable = (EptPageTable*)level3Records.FindVaFromPa(GET_PHYADDR_FROM_PFN(pPageTable->entries[idx].fields.pageFrameNumber));
-
-			if (pSubPageTable != (EptPageTable*)INVALID_ADDR)
-				UpdateMemoryTypeSub(pSubPageTable, level - 1, mtrrs, cache);
 		}
 	}
-}
 
-#pragma code_seg()
-void CoreEptPageTableManager::UpdateMemoryType(MtrrData mtrrs ,MtrrMemoryTypeCache& cache)
-{
-	UpdateMemoryTypeSub((EptPageTable*)pEptPageTableVa, 4, mtrrs, cache);
+	for (SIZE_T i = 0; i < level1Records.Length(); ++i)
+	{
+		EptPageTable* pTable = (EptPageTable*)level1Records[i].pVirtAddr;
+		for (SIZE_T j = 0; j < sizeof pTable->entries / sizeof pTable->entries[0]; ++j)
+		{
+			if (IsPagePresent(pTable->entries[j]))
+			{
+				UINT8 memType = CalcMtrrMemType(mtrrs, pTable->entries[j].fields.pageFrameNumber);
+				pTable->entries[j].fields.memoryType = memType;
+			}
+		}
+	}
 }
 
 #pragma code_seg()
@@ -754,6 +733,9 @@ NTSTATUS CoreEptPageTableManager::SwapSmallPagePpn(PTR_TYPE phyAddr1, PTR_TYPE p
 	swapEntry = pageTable1->entries[pageTableIdx1];
 	pageTable1->entries[pageTableIdx1].fields.pageFrameNumber = pageTable2->entries[pageTableIdx2].fields.pageFrameNumber;
 	pageTable2->entries[pageTableIdx2].fields.pageFrameNumber = swapEntry.fields.pageFrameNumber;
+
+	pageTable1->entries[pageTableIdx1].fields.memoryType = pageTable2->entries[pageTableIdx2].fields.memoryType;
+	pageTable2->entries[pageTableIdx2].fields.memoryType = swapEntry.fields.memoryType;
 
 	return STATUS_SUCCESS;
 }
@@ -916,7 +898,10 @@ NTSTATUS CoreEptPageTableManager::BuildEptPageTable()
 	} while (false);
 
 	if (NT_SUCCESS(status))
-		UpdateMemoryType(GetSignletonMtrrData(), GetSignletonMtrrMemoryTypeCache());
+	{
+		MtrrData mtrrs = ReadMtrrData();
+		UpdateMemoryType(mtrrs);
+	}
 
 	return status;
 }

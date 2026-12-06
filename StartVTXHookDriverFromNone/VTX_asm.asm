@@ -77,6 +77,24 @@ add rsp, stackSize
 
 Endm
 
+_mylgdt Proc
+sub rsp, 10h
+mov word ptr [rsp], dx
+mov qword ptr [rsp + 2], rcx
+lgdt fword ptr [rsp]
+add rsp, 10h
+ret
+_mylgdt Endp
+
+_mylidt Proc
+sub rsp, 10h
+mov word ptr [rsp], dx
+mov qword ptr [rsp + 2], rcx
+lidt fword ptr [rsp]
+add rsp, 10h
+ret
+_mylidt Endp
+
 _mysgdt Proc
 	;执行存储寄存器数据只需要10个字节，这里方便一点
 	sub rsp, 10h

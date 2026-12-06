@@ -62,10 +62,10 @@ void GlobalManager::SetMsrHookParameters()
 	UINT32 msrNums[1] = { IA32_MSR_LSTAR };
 	msrHookManager.SetHookMsrs(msrNums);
 
-	//和SVMManager绑定
-	svmManager.SetCpuIdInterceptPlugin(&msrHookManager);
-	svmManager.SetMsrInterceptPlugin(&msrHookManager);
-	svmManager.SetMsrBackupRestorePlugin(&msrHookManager);
+	//和VTXManager绑定
+	vtxManager.SetCpuIdInterceptPlugin(&msrHookManager);
+	vtxManager.SetMsrInterceptPlugin(&msrHookManager);
+	vtxManager.SetMsrBackupRestorePlugin(&msrHookManager);
 }
 #endif
 
@@ -148,9 +148,9 @@ void GlobalManager::HookApi()
 
 	*/
 	
-#if defined(TEST_NPT_HOOK_REMOVE)
-	nptHookManager.RemoveHook(apiVirtAddr1);
-	nptHookManager.RemoveHook(apiVirtAddr2);
+#if defined(TEST_EPT_HOOK_REMOVE)
+	eptHookManager.RemoveHook(apiVirtAddr1);
+	eptHookManager.RemoveHook(apiVirtAddr2);
 #endif
 }
 #endif
@@ -200,13 +200,13 @@ NTSTATUS GlobalManager::Init()
 		if (!NT_SUCCESS(status))
 			break;
 
-		status = svmManager.Init();
+		status = vtxManager.Init();
 		if (!NT_SUCCESS(status))
 			break;
 
 		EnableMsrHook();
 #else
-#error "Please define TEST_NPT_HOOK or TEST_MSR_HOOK to test a driver function."
+#error "Please define TEST_EPT_HOOK or TEST_MSR_HOOK to test a driver function."
 #endif
 
 	} while (false);
@@ -228,8 +228,8 @@ void GlobalManager::Deinit()
 	functionCallerManager.Deinit();
 #elif defined(TEST_MSR_HOOK)
 	msrHookManager.Deinit();
-	svmManager.Deinit();
-#endif // TEST_NPT_HOOK
+	vtxManager.Deinit();
+#endif // TEST_EPT_HOOK
 }
 #pragma code_seg("PAGE")
 GlobalManager::~GlobalManager()
