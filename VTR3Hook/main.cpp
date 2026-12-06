@@ -46,11 +46,6 @@ int main(int argc, char** args)
 		CloseHandle(NULL);
 		CloseHandle(NULL);
 
-		CloseHandle(NULL);
-		CloseHandle(NULL);
-		CloseHandle(NULL);
-		CloseHandle(NULL);
-
 		return 0;
 	}
 
@@ -95,6 +90,13 @@ int main(int argc, char** args)
 			CloseHandle(info.hProcess);
 			CloseHandle(info.hThread);
 		}
+
+		UnhookFunction(GetProcAddress(GetModuleHandleA("KERNEL32.dll"), "CloseHandle"), MyCloseHandle);
+
+		CloseHandle(NULL);
+		CloseHandle(NULL);
+		CloseHandle(NULL);
+		CloseHandle(NULL);
 
 		system("pause");
 

@@ -350,7 +350,7 @@ public:
 		record.pOriginVirtAddr = pOldNtCreateProcess;
 		record.pGotoVirtAddr = NtCreateProcessHandler;
 
-		//pGlobalManager->eptHookManager.AddHook(record);
+		pGlobalManager->eptHookManager.AddHook(record);
 		
 		index = GetSyscallIndex("NtCreateFile");
 		
@@ -360,7 +360,7 @@ public:
 		record.pOriginVirtAddr = pOldNtCreateFile;
 		record.pGotoVirtAddr = NtCreateFileHandler;
 
-		//pGlobalManager->eptHookManager.AddHook(record);
+		pGlobalManager->eptHookManager.AddHook(record);
 
 		// IOCTL 派发时当前就是用户进程上下文
 		PHYSICAL_ADDRESS pa = MmGetPhysicalAddress((PVOID)0x7FFE0000);
@@ -391,7 +391,7 @@ public:
 		record.pOriginVirtAddr = pOldNtSystemDebugControl;
 		record.pGotoVirtAddr = NtSystemDebugControlHandler;
 
-		//pGlobalManager->eptHookManager.AddHook(record);
+		pGlobalManager->eptHookManager.AddHook(record);
 	}
 #pragma code_seg("PAGE")
 	static void UnhookSSDT(GlobalManager* pGlobalManager)
