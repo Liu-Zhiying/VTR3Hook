@@ -900,7 +900,7 @@ NTSTATUS NptHookManager::RemoveProcessHookInSignleCore(PVOID pHookOriginVirtAddr
 			swapPagePhyAddr = record.pSwapPhyAddr;
 
 			//»¹Ô­HOOK
-			swapPageVirtAddr[(PTR_TYPE)pHookOriginVirtAddr & 0xfff] = originPageVirtAddr[(PTR_TYPE)pHookOriginVirtAddr & 0xfff];
+			//swapPageVirtAddr[(PTR_TYPE)pHookOriginVirtAddr & 0xfff] = originPageVirtAddr[(PTR_TYPE)pHookOriginVirtAddr & 0xfff];
 
 			if (!(--record.refCnt))
 			{
